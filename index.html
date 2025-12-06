@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Не пускаем на катамаран</title>
+  <style>
+    body {
+      margin: 0;
+      background: #000;
+      color: #fff;
+      font-family: Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+    }
+    #game-container {
+      background: #222;
+      border-radius: 10px;
+      overflow: hidden;
+      width: 100%;
+      max-width: 500px;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+    #header {
+      display: flex;
+      justify-content: space-between;
+      padding: 10px;
+      font-size: 14px;
+      background: #333;
+      align-items: center;
+    }
+    #message, #buttons {
+      text-align: center;
+      padding: 10px;
+      background: #333;
+    }
+    #buttons button {
+      margin: 5px;
+      padding: 5px 10px;
+      background: #444;
+      color: #fff;
+      border: none;
+      cursor: pointer;
+      border-radius: 5px;
+    }
+  </style>
+</head>
+<body>
+  <div id="game-container">
+    <div id="header">
+      <img src="https://.../logo.png" alt="Logo" style="height: 20px;">
+      <span id="score-label">Отказы: 0</span>
+      <span id="best-label">Рекорд: 0</span>
+    </div>
+    <canvas id="game-canvas"></canvas>
+    <div id="message">Тапни, чтобы попробовать пройти</div>
+    <div id="buttons" style="display: none;">
+      <button id="retry-button">Ещё попытка</button>
+      <button id="continue-button">Продолжить за рекламу / Stars</button>
+    </div>
+  </div>
+  <script>
+    var assets = {
+      bg: 'https://.../bg.png',
+      ground: 'https://.../ground.png',
+      bird: 'https://.../bird.png',
+      pipeTop: 'https://.../pipe-top.png',
+      pipeBottom: 'https://.../pipe-bottom.png'
+    };
+
+    var settings = {
+      speed: 4.0,
+      gravity: 0.35,
+      gapSize: 240
+    };
+
+    var canvas = document.getElementById('game-canvas'),
+        ctx = canvas.getContext('2d'),
+        state = 'LOADING',
+        score = 0,
+        bestScore = localStorage.getItem('membird_best_score') || 0,
+        bird = { x: 50, y: canvas.height / 2, vy: 0, radius: 12 },
+        pipes = [],
+        groundOffset = 0;
+
+    var images = {};
+    var loadedCount = 0;
+    var totalAssets = Object.keys(assets).length;
+
+    function loadAssets() {
+      for (var key in assets) {
+        (function(k) {
+          images[k] = new Image();
+          images[k].src = assets[k];
+          images[k].onload = function() {
+            loadedCount++;
+            if (loadedCount === totalAssets) {
+              init();
+            }
+          };
+        })(key);
+      }
+    }
+
+    function init() {
+      state = 'READY';
+      updateScores();
+      document.getElementById('message').textContent = 'Тапни, чтобы попробовать пройти';
+      canvas.addEventListener('pointerdown', jump);
+      document.addEventListener('keydown', function(e) {
+        if (e.key === ' ' || e.key === 'Space') jump();
+      });
+    }
+
+    function jump() {
+      if (state === 'READY') {
+        state = 'RUNNING';
+        document.getElementById('message').style.display = 'none';
+      }
+      if (state === 'RUNNING') {
+        bird.vy = -7.5;
+      }
+    }
+
+    function updateScores() {
+      document.getElementById('score-label').textContent = 'Отказы: ' + score;
+      document.getElementById('best-label').textContent = 'Рекорд: ' + bestScore;
+    }
+
+    function gameOver() {
+      state = 'GAME_OVER';
+      document.getElementById('message').textContent = 'Тебя снова не пустили!';
+      document.getElementById('message').style.display = 'block';
+      document.getElementById('buttons').style.display = 'flex';
+      if (score > bestScore) {
+        bestScore = score;
+        localStorage.setItem('membird_best_score', bestScore);
+        updateScores();
+      }
+    }
+
+    function resetGame() {
+      score = 0;
+      bird.y = canvas.height / 2;
+      bird.vy = 0;
+      pipes = [];
+      state = 'READY';
+      document.getElementById('message').textContent = 'Тапни, чтобы попробовать пройти';
+      document.getElementById('buttons').style.display = 'none';
+      updateScores();
+    }
+
+    function update() {
+      if (state === 'RUNNING') {
+        bird.vy += settings.gravity;
+        bird.y += bird.vy;
+        groundOffset = (groundOffset + settings.speed) % canvas.width;
+
+        if (pipes.length === 0 || pipes[pipes.length - 1].x < canvas.width - settings.gapSize) {
+          var pipeY = Math.random() * (canvas.height - settings.gapSize - 100) + 50;
+          pipes.push({ x: canvas.width, y: pipeY });
+        }
+
+        pipes.forEach(function(pipe) {
+          pipe.x -= settings.speed;
+
+          if (
+            bird.x + bird.radius > pipe.x && bird.x - bird.radius < pipe.x + 52 &&
+            (bird.y - bird.radius < pipe.y - settings.gapSize / 2 ||
+            bird.y + bird.radius > pipe.y + settings.gapSize / 2)
+          ) {
+            gameOver();
+          }
+
+          if (!pipe.passed && bird.x > pipe.x + 52) {
+            pipe.passed = true;
+            score++;
+            updateScores();
+          }
+        });
+
+        if (bird.y + bird.radius >= canvas.height || bird.y - bird.radius <= 0) {
+          gameOver();
+        }
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      ctx.drawImage(images.bg, 0, 0, canvas.width, canvas.height);
+
+      pipes.forEach(function(pipe) {
+        ctx.drawImage(images.pipeTop, pipe.x, pipe.y - settings.gapSize / 2 - pipeTop.height);
+        ctx.drawImage(images.pipeBottom, pipe.x, pipe.y + settings.gapSize / 2);
+      });
+
+      ctx.drawImage(images.bird, bird.x - bird.radius, bird.y - bird.radius);
+
+      ctx.drawImage(images.ground, -groundOffset, canvas.height - 32, canvas.width + 64, 32);
+    }
+
+    function gameLoop() {
+      update();
+      draw();
+      requestAnimationFrame(gameLoop);
+    }
+
+    loadAssets();
+    gameLoop();
+
+    document.getElementById('retry-button').addEventListener('click', resetGame);
+    document.getElementById('continue-button').addEventListener('click', function() {
+      alert('Здесь будет продолжение за рекламу / Stars');
+    });
+  </script>
+</body>
+</html>
